@@ -33,5 +33,4 @@ function makeIcon(size) {
 [16, 48, 128].forEach((size) => {
   const buf = makeIcon(size);
   fs.writeFileSync(path.join(iconsDir, `icon${size}.png`), buf);
-  console.log(`Created icon${size}.png`);
 });

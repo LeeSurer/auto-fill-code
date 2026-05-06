@@ -21,25 +21,79 @@
     }
   });
 
+  function hasCaptchaInput(img) {
+    let el = img.parentElement;
+    while (el && el.tagName !== 'FORM' && el !== document.body) {
+      const input = el.querySelector(
+        'input[id*="captcha" i], input[name*="captcha" i],' +
+        'input[id*="vcode" i], input[name*="vcode" i],' +
+        'input[id*="verify" i], input[name*="verify" i],' +
+        'input[placeholder*="验证码"], input[placeholder*="captcha" i]'
+      );
+      if (input) return true;
+      el = el.parentElement;
+    }
+    return false;
+  }
+
+  function hasNearbyLabel(img) {
+    let el = img.parentElement;
+    for (let i = 0; i < 3 && el; i++) {
+      if (/验证码|captcha|vcode/i.test(el.textContent)) return true;
+      el = el.parentElement;
+    }
+    return false;
+  }
+
+  function getCaptchaScore(img) {
+    const src = img.getAttribute('src') || '';
+    const w = img.offsetWidth || img.naturalWidth;
+    const h = img.offsetHeight || img.naturalHeight;
+    const attrText = `${img.id} ${img.className} ${img.name || ''}`;
+    let score = 0;
+
+    // alt / title 关键词
+    if (/验证码|captcha|vcode|verify|kaptcha/i.test(img.alt))   score += 3;
+    if (/验证码|captcha|vcode|verify/i.test(img.title))         score += 2;
+
+    // src URL 关键词
+    if (/captcha|kaptcha|vcode|verify|checkcode|authcode|rand(?:om)?code|imagecode|getcode|验证码/i.test(src)) score += 3;
+
+    // id / class / name 关键词
+    if (/captcha|vcode|verify|kaptcha|验证码/i.test(attrText))  score += 2;
+
+    // base64 动态图片
+    if (src.startsWith('data:image') && src.length > 200)       score += 2;
+
+    // 尺寸：宽60~300px、高20~80px
+    if (w >= 60 && w <= 300 && h >= 20 && h <= 80)              score += 2;
+
+    // 宽高比 > 1.5（验证码通常横向）
+    if (h > 0 && w / h > 1.5)                                   score += 1;
+
+    // cursor: pointer（可点击刷新）
+    if (window.getComputedStyle(img).cursor === 'pointer')       score += 1;
+
+    // 附近有验证码输入框
+    if (hasCaptchaInput(img))                                    score += 2;
+
+    // 附近有"验证码"文字标签
+    if (hasNearbyLabel(img))                                     score += 1;
+
+    return score;
+  }
+
   function isCaptchaImg(img) {
     if (!img || img.tagName !== 'IMG') return false;
-    if (img.alt !== '验证码') return false;
     const src = img.getAttribute('src') || '';
     if (!src) return false;
 
-    // Filter out images narrower than 100px (icon-level size)
-    if (img.offsetWidth > 0 && img.offsetWidth < 100) return false;
-    if (img.naturalWidth > 0 && img.naturalWidth < 100) return false;
+    // 硬过滤：宽高相等，是图标级别
+    const w = img.offsetWidth || img.naturalWidth;
+    const h = img.offsetHeight || img.naturalHeight;
+    if (w === h) return false;
 
-    // Must have meaningful image data
-    if (src.startsWith('data:image')) {
-      // Filter out tiny icons (base64 data shorter than ~200 chars is likely a small icon)
-      if (src.length < 200) return false;
-      return true;
-    }
-
-    // External URL — accept if it looks like a captcha endpoint
-    return src.startsWith('http') || src.startsWith('/');
+    return getCaptchaScore(img) >= 3;
   }
 
   function findRelatedInput(img) {
@@ -108,7 +162,7 @@
     if (processing) return 0;
     if (!isEnabled && !force) return 0;
 
-    const imgs = Array.from(document.querySelectorAll('img[alt="验证码"]'));
+    const imgs = Array.from(document.querySelectorAll('img'));
     const captchaImgs = imgs.filter(isCaptchaImg);
     if (!captchaImgs.length) return 0;
 
@@ -160,7 +214,7 @@
         (node) =>
           node.nodeType === 1 &&
           (isCaptchaImg(node) ||
-            (node.querySelectorAll && node.querySelectorAll('img[alt="验证码"]').length > 0))
+            (node.querySelectorAll && Array.from(node.querySelectorAll('img')).some(isCaptchaImg)))
       )
     );
 
