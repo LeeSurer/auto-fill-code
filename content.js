@@ -129,6 +129,11 @@
       chrome.runtime.sendMessage(
         { type: 'FETCH_IMAGE', url: src },
         (resp) => {
+          if (chrome.runtime.lastError) {
+            reject(new Error(chrome.runtime.lastError.message));
+            return;
+          }
+
           if (resp?.success) {
             resolve({ base64Data: resp.base64Data, mimeType: resp.mimeType });
           } else {
@@ -178,17 +183,27 @@
         if (!force && input.value?.trim()) continue;
 
         try {
+          if (!isCaptchaImg(img)) continue;
+
           const { base64Data, mimeType } = await getImageBase64(img);
 
           const result = await new Promise((resolve) => {
             chrome.runtime.sendMessage(
               { type: 'RECOGNIZE_CAPTCHA', imageData: base64Data, mimeType },
-              (resp) => resolve(resp)
+              (resp) => {
+                if (chrome.runtime.lastError) {
+                  resolve({ success: false, error: chrome.runtime.lastError.message });
+                  return;
+                }
+
+                resolve(resp);
+              }
             );
           });
 
           if (result?.success && result.text) {
             fillInput(input, result.text);
+            console.log(`🎉识别并填充成功，验证码：${result.text}`);
             filled++;
           } else {
             console.warn('[验证码插件] 识别失败:', result?.error);

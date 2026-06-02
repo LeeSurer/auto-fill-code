@@ -2,9 +2,9 @@
   "manifest_version": 3,
   "name": "验证码自动填充助手",
   "version": "1.0.0",
-  "description": "自动识别验证码并填充，基于 DeepSeek AI",
+  "description": "自动识别验证码并填充，基于豆包视觉模型",
   "permissions": ["activeTab", "scripting", "storage", "tabs"],
-  "host_permissions": ["<all_urls>", "https://api.ocr.space/*"],
+  "host_permissions": ["<all_urls>", "https://ark.cn-beijing.volces.com/*"],
   "background": {
     "service_worker": "background.js"
   },

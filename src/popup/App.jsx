@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import './App.css';
 
 export default function App() {
@@ -7,64 +7,72 @@ export default function App() {
   const [lastTime, setLastTime] = useState('');
   const [recognizing, setRecognizing] = useState(false);
   const [message, setMessage] = useState('');
+  const [arkApiKey, setArkApiKey] = useState('');
+  const [keyMessage, setKeyMessage] = useState('');
 
   useEffect(() => {
-    chrome.storage.local.get(['enabled', 'lastCaptcha', 'lastTime'], (data) => {
+    chrome.storage.local.get(['enabled', 'lastCaptcha', 'lastTime', 'arkApiKey'], (data) => {
       if (data.enabled !== undefined) setEnabled(data.enabled);
       if (data.lastCaptcha) setLastCaptcha(data.lastCaptcha);
       if (data.lastTime) setLastTime(data.lastTime);
+      if (data.arkApiKey) setArkApiKey(data.arkApiKey);
     });
 
     const onChange = (changes) => {
       if (changes.enabled) setEnabled(changes.enabled.newValue);
       if (changes.lastCaptcha) setLastCaptcha(changes.lastCaptcha.newValue);
       if (changes.lastTime) setLastTime(changes.lastTime.newValue);
+      if (changes.arkApiKey) setArkApiKey(changes.arkApiKey.newValue || '');
     };
     chrome.storage.onChanged.addListener(onChange);
     return () => chrome.storage.onChanged.removeListener(onChange);
   }, []);
 
-  const toggleEnabled = useCallback(() => {
+  const toggleEnabled = () => {
     const next = !enabled;
     setEnabled(next);
     chrome.storage.local.set({ enabled: next });
     chrome.runtime.sendMessage({ type: 'SET_ENABLED', enabled: next });
-  }, [enabled]);
+  };
 
-  const handleRecognizeNow = useCallback(async () => {
+  const saveArkApiKey = () => {
+    const next = arkApiKey.trim();
+    saveArkApiKeyToStorage(next).then(() => {
+      setKeyMessage(next ? '已保存' : '已清空');
+      setTimeout(() => setKeyMessage(''), 1200);
+    });
+  };
+
+  const handleRecognizeNow = async () => {
+    const nextArkApiKey = arkApiKey.trim();
+    if (!nextArkApiKey) {
+      setMessage('请先填写 Ark API Key');
+      return;
+    }
+
     setRecognizing(true);
     setMessage('');
     try {
+      await saveArkApiKeyToStorage(nextArkApiKey);
+
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!tab?.id) {
         setMessage('无法获取当前标签页');
         return;
       }
-      const [result] = await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        func: () => {
-          return new Promise((resolve) => {
-            chrome.runtime.sendMessage({ type: 'TRIGGER_RECOGNIZE' }, resolve);
-          });
-        }
-      });
 
-      // Also send message directly to content script
-      chrome.tabs.sendMessage(tab.id, { type: 'TRIGGER_RECOGNIZE' }, (resp) => {
-        if (chrome.runtime.lastError) {
-          setMessage('页面未检测到验证码');
-        } else if (resp?.count > 0) {
-          setMessage(`已识别并填充 ${resp.count} 个验证码`);
-        } else {
-          setMessage('当前页面未找到验证码图片');
-        }
-      });
+      const resp = await sendTabMessage(tab.id, { type: 'TRIGGER_RECOGNIZE' });
+      if (resp?.count > 0) {
+        setMessage(`已识别并填充 ${resp.count} 个验证码`);
+      } else {
+        setMessage('当前页面未找到验证码图片');
+      }
     } catch (err) {
-      setMessage('操作失败：' + err.message);
+      setMessage(err.message.includes('Receiving end does not exist') ? '页面未检测到验证码' : `操作失败：${err.message}`);
     } finally {
       setRecognizing(false);
     }
-  }, []);
+  };
 
   return (
     <div className="container">
@@ -88,6 +96,23 @@ export default function App() {
         </p>
       </div>
 
+      <div className="section api-key">
+        <label className="field-label" htmlFor="arkApiKey">Ark API Key</label>
+        <div className="field-row">
+          <input
+            id="arkApiKey"
+            className="api-input"
+            type="password"
+            value={arkApiKey}
+            placeholder="请输入 Ark API Key"
+            autoComplete="off"
+            onChange={(event) => setArkApiKey(event.target.value)}
+          />
+          <button className="btn-save" onClick={saveArkApiKey}>保存</button>
+        </div>
+        {keyMessage && <p className="hint success">{keyMessage}</p>}
+      </div>
+
       <div className="section">
         <button
           className="btn-primary"
@@ -108,8 +133,27 @@ export default function App() {
       )}
 
       <footer className="footer">
-        由 OCR.space 提供识别服务
+        由豆包视觉模型提供识别服务
       </footer>
     </div>
   );
+}
+
+function sendTabMessage(tabId, message) {
+  return new Promise((resolve, reject) => {
+    chrome.tabs.sendMessage(tabId, message, (resp) => {
+      if (chrome.runtime.lastError) {
+        reject(new Error(chrome.runtime.lastError.message));
+        return;
+      }
+
+      resolve(resp);
+    });
+  });
+}
+
+function saveArkApiKeyToStorage(arkApiKey) {
+  return new Promise((resolve) => {
+    chrome.storage.local.set({ arkApiKey }, resolve);
+  });
 }
