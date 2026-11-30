@@ -222,21 +222,40 @@
   // Run once on load (with small delay for dynamic pages)
   setTimeout(() => runRecognition(), 800);
 
-  // Watch for dynamically injected captcha images
+  // Watch for dynamically injected captcha images and image refreshes (src change)
   const observer = new MutationObserver((mutations) => {
-    const hasNewCaptcha = mutations.some((m) =>
-      Array.from(m.addedNodes).some(
-        (node) =>
-          node.nodeType === 1 &&
-          (isCaptchaImg(node) ||
-            (node.querySelectorAll && Array.from(node.querySelectorAll('img')).some(isCaptchaImg)))
-      )
-    );
+    let hasNewCaptcha = false;
+    let captchaRefreshed = false;
 
-    if (hasNewCaptcha) {
+    for (const m of mutations) {
+      if (m.type === 'attributes' && m.target?.tagName === 'IMG') {
+        if (isCaptchaImg(m.target)) captchaRefreshed = true;
+        continue;
+      }
+
+      if (m.type === 'childList') {
+        const addedCaptcha = Array.from(m.addedNodes).some(
+          (node) =>
+            node.nodeType === 1 &&
+            (isCaptchaImg(node) ||
+              (node.querySelectorAll && Array.from(node.querySelectorAll('img')).some(isCaptchaImg)))
+        );
+        if (addedCaptcha) hasNewCaptcha = true;
+      }
+    }
+
+    if (captchaRefreshed) {
+      // 验证码换图后强制重新识别，覆盖旧值
+      setTimeout(() => runRecognition(true), 300);
+    } else if (hasNewCaptcha) {
       setTimeout(() => runRecognition(), 600);
     }
   });
 
-  observer.observe(document.body, { childList: true, subtree: true });
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['src']
+  });
 })();

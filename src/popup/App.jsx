@@ -7,22 +7,22 @@ export default function App() {
   const [lastTime, setLastTime] = useState('');
   const [recognizing, setRecognizing] = useState(false);
   const [message, setMessage] = useState('');
-  const [arkApiKey, setArkApiKey] = useState('');
+  const [apiKey, setApiKey] = useState('');
   const [keyMessage, setKeyMessage] = useState('');
 
   useEffect(() => {
-    chrome.storage.local.get(['enabled', 'lastCaptcha', 'lastTime', 'arkApiKey'], (data) => {
+    chrome.storage.local.get(['enabled', 'lastCaptcha', 'lastTime', 'deepseekApiKey'], (data) => {
       if (data.enabled !== undefined) setEnabled(data.enabled);
       if (data.lastCaptcha) setLastCaptcha(data.lastCaptcha);
       if (data.lastTime) setLastTime(data.lastTime);
-      if (data.arkApiKey) setArkApiKey(data.arkApiKey);
+      if (data.deepseekApiKey) setApiKey(data.deepseekApiKey);
     });
 
     const onChange = (changes) => {
       if (changes.enabled) setEnabled(changes.enabled.newValue);
       if (changes.lastCaptcha) setLastCaptcha(changes.lastCaptcha.newValue);
       if (changes.lastTime) setLastTime(changes.lastTime.newValue);
-      if (changes.arkApiKey) setArkApiKey(changes.arkApiKey.newValue || '');
+      if (changes.deepseekApiKey) setApiKey(changes.deepseekApiKey.newValue || '');
     };
     chrome.storage.onChanged.addListener(onChange);
     return () => chrome.storage.onChanged.removeListener(onChange);
@@ -35,25 +35,25 @@ export default function App() {
     chrome.runtime.sendMessage({ type: 'SET_ENABLED', enabled: next });
   };
 
-  const saveArkApiKey = () => {
-    const next = arkApiKey.trim();
-    saveArkApiKeyToStorage(next).then(() => {
+  const saveApiKey = () => {
+    const next = apiKey.trim();
+    saveApiKeyToStorage(next).then(() => {
       setKeyMessage(next ? '已保存' : '已清空');
       setTimeout(() => setKeyMessage(''), 1200);
     });
   };
 
   const handleRecognizeNow = async () => {
-    const nextArkApiKey = arkApiKey.trim();
-    if (!nextArkApiKey) {
-      setMessage('请先填写 Ark API Key');
+    const nextApiKey = apiKey.trim();
+    if (!nextApiKey) {
+      setMessage('请先填写 DeepSeek API Key');
       return;
     }
 
     setRecognizing(true);
     setMessage('');
     try {
-      await saveArkApiKeyToStorage(nextArkApiKey);
+      await saveApiKeyToStorage(nextApiKey);
 
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!tab?.id) {
@@ -97,18 +97,18 @@ export default function App() {
       </div>
 
       <div className="section api-key">
-        <label className="field-label" htmlFor="arkApiKey">Ark API Key</label>
+        <label className="field-label" htmlFor="apiKey">DeepSeek API Key</label>
         <div className="field-row">
           <input
-            id="arkApiKey"
+            id="apiKey"
             className="api-input"
             type="password"
-            value={arkApiKey}
-            placeholder="请输入 Ark API Key"
+            value={apiKey}
+            placeholder="请输入 DeepSeek API Key"
             autoComplete="off"
-            onChange={(event) => setArkApiKey(event.target.value)}
+            onChange={(event) => setApiKey(event.target.value)}
           />
-          <button className="btn-save" onClick={saveArkApiKey}>保存</button>
+          <button className="btn-save" onClick={saveApiKey}>保存</button>
         </div>
         {keyMessage && <p className="hint success">{keyMessage}</p>}
       </div>
@@ -133,7 +133,7 @@ export default function App() {
       )}
 
       <footer className="footer">
-        由豆包视觉模型提供识别服务
+        由 DeepSeek（deepseek-flash）提供识别服务
       </footer>
     </div>
   );
@@ -152,8 +152,8 @@ function sendTabMessage(tabId, message) {
   });
 }
 
-function saveArkApiKeyToStorage(arkApiKey) {
+function saveApiKeyToStorage(apiKey) {
   return new Promise((resolve) => {
-    chrome.storage.local.set({ arkApiKey }, resolve);
+    chrome.storage.local.set({ deepseekApiKey: apiKey }, resolve);
   });
 }

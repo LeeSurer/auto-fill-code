@@ -1,6 +1,6 @@
 # 验证码自动填充 Chrome 插件
 
-自动识别页面上的验证码图片并填充到对应输入框，基于 **豆包视觉模型**。
+自动识别页面上的验证码图片并填充到对应输入框，基于 **DeepSeek 视觉模型（deepseek-flash）**。
 
 ---
 
@@ -9,7 +9,7 @@
 - **自动检测**：页面加载时自动扫描 `img[alt="验证码"]` 标签
 - **尺寸过滤**：宽度小于 100px 的图片（图标类）自动跳过
 - **动态监听**：通过 MutationObserver 监听 DOM 变化，支持异步加载的验证码
-- **豆包识别**：先通过 `isCaptchaImg` 判断是否是验证码图片，命中后调用豆包视觉模型识别图片中的字母和数字
+- **DeepSeek 识别**：先通过 `isCaptchaImg` 判断是否是验证码图片，命中后调用 DeepSeek 视觉模型识别图片中的字母和数字
 - **智能填充**：兼容 React / Vue / 原生表单，使用原生 setter 触发框架状态更新
 - **弹窗控制**：React 开发的 Popup 界面，支持开关自动填充、手动触发识别
 
@@ -31,9 +31,9 @@
 │         │ 填充输入框                      │ HTTP 请求    │
 │         ▼                                ▼              │
 │  ┌─────────────┐              ┌──────────────────────┐  │
-│  │  页面 DOM   │              │   豆包视觉模型        │  │
-│  │  (验证码+   │              │ 火山方舟 Ark API      │  │
-│  │   输入框)   │              │ 轻量视觉模型快速识别   │  │
+│  │  页面 DOM   │              │   DeepSeek 视觉模型   │  │
+│  │  (验证码+   │              │   deepseek-flash      │  │
+│  │   输入框)   │              │   Chat Completions    │  │
 │  └─────────────┘              └──────────────────────┘  │
 │                                                          │
 │  ┌─────────────────────────────────────┐                │
@@ -95,17 +95,21 @@ input.dispatchEvent(new Event('change', { bubbles: true }));
 - content.js 无法直接 fetch 跨域资源
 - background.js 在扩展上下文中 fetch，转换为 base64 返回
 
-**② 调用豆包视觉模型**（`RECOGNIZE_CAPTCHA` 消息）
+**② 调用 DeepSeek 视觉模型**（`RECOGNIZE_CAPTCHA` 消息）
 ```
-POST https://ark.cn-beijing.volces.com/api/v3/chat/completions
+POST https://api.deepseek.com/chat/completions
 Content-Type: application/json
-Authorization: Bearer <ARK_API_KEY>
+Authorization: Bearer <DEEPSEEK_API_KEY>
 
-model=doubao-seed-2-0-mini-260428
+model=deepseek-flash
 image_url=data:image/jpg;base64,...
-max_tokens=16
+thinking={"type":"disabled"}
+temperature=0
+max_tokens=128
 ```
-- 默认按 `doubao-seed-2-0-mini-260428`、`doubao-seed-2-0-lite-260428`、`doubao-seed-2-0-pro-260215`、`doubao-seed-1-8-251228` 的顺序尝试。验证码场景优先用更快的 mini/lite；如果模型未开通、模型名不可用或不支持图片输入，会自动尝试下一个
+- 关闭思考模式（`thinking.type=disabled`）：验证码 OCR 不需要思维链，开启会耗尽 `max_tokens` 并导致最终回答为空
+- 使用 DeepSeek 官方视觉模型 `deepseek-flash`，支持 base64 内联图片
+- 请求超时 20 秒，超时或网络异常会返回明确的错误提示
 - 识别结果去除空格和非字母数字字符后填入输入框
 - 结果存入 `chrome.storage.local`，供 Popup 展示
 
@@ -122,7 +126,7 @@ max_tokens=16
 ```
 captcha-extension/
 ├── manifest.json          # Chrome 扩展清单（MV3）
-├── background.js          # Service Worker，处理豆包视觉模型调用
+├── background.js          # Service Worker，处理 DeepSeek 视觉模型调用
 ├── content.js             # 注入页面的内容脚本
 ├── src/
 │   └── popup/
@@ -168,6 +172,6 @@ npm run build
 
 ## 注意事项
 
-- Ark API Key 需要在插件弹窗中手动填写并保存，代码中不再硬编码 key
+- DeepSeek API Key 需要在插件弹窗中手动填写并保存，代码中不再硬编码 key
 - 识别前会先通过 `isCaptchaImg` 判断图片是否像验证码，非验证码图片不会调用大模型
 - 某些反爬验证码（如滑块、点选）无法通过当前字符识别流程处理

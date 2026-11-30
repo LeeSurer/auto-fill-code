@@ -1,10 +1,10 @@
-const ARK_API_URL = 'https://ark.cn-beijing.volces.com/api/v3/chat/completions';
-const ARK_MODEL_CANDIDATES = [
-  'doubao-seed-2-0-mini-260428',
-  'doubao-seed-2-0-lite-260428',
-  'doubao-seed-2-0-pro-260215',
-  'doubao-seed-1-8-251228'
-];
+const DEEPSEEK_API_URL = 'https://api.deepseek.com/chat/completions';
+const DEEPSEEK_MODEL = 'deepseek-flash';
+const REQUEST_TIMEOUT_MS = 20000;
+
+const CAPTCHA_PROMPT =
+  '请识别这张验证码图片中的字符，只返回验证码本身。' +
+  '不要空格，不要标点，不要解释；如果有干扰线或噪点，请尽量判断。';
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'RECOGNIZE_CAPTCHA') {
@@ -51,100 +51,99 @@ async function fetchImageAsBase64(url) {
 }
 
 async function recognizeCaptcha(base64Data, mimeType) {
-  const arkApiKey = await getArkApiKey();
-  const errors = [];
+  const apiKey = await getDeepseekApiKey();
+  const text = await requestRecognition(base64Data, mimeType, apiKey);
 
-  for (const model of ARK_MODEL_CANDIDATES) {
-    try {
-      const text = await recognizeCaptchaWithModel(base64Data, mimeType, model, arkApiKey);
-      chrome.storage.local.set({
-        lastCaptcha: text,
-        lastTime: new Date().toLocaleTimeString('zh-CN'),
-        lastArkModel: model
-      });
-      return text;
-    } catch (err) {
-      errors.push(`${model}: ${err.message}`);
-      if (!err.shouldTryNextModel) throw err;
-    }
-  }
-
-  throw new Error(
-    `当前 Ark 账号没有可用于图片识别的候选模型，请确认已开通并可调用以下任一模型：${ARK_MODEL_CANDIDATES.join('、')}。`
-  );
-}
-
-function getArkApiKey() {
-  return new Promise((resolve, reject) => {
-    chrome.storage.local.get(['arkApiKey'], (data) => {
-      const arkApiKey = data.arkApiKey?.trim();
-      if (!arkApiKey) {
-        reject(new Error('请先在插件弹窗中填写 Ark API Key'));
-        return;
-      }
-
-      resolve(arkApiKey);
-    });
+  chrome.storage.local.set({
+    lastCaptcha: text,
+    lastTime: new Date().toLocaleTimeString('zh-CN')
   });
-}
-
-async function recognizeCaptchaWithModel(base64Data, mimeType, model, arkApiKey) {
-  const response = await fetch(ARK_API_URL, {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${arkApiKey}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      model,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'text',
-              text: '请识别图片中的验证码字符，只返回验证码本身。不要解释，不要空格，不要标点；如果有干扰线或噪点，请尽量判断。'
-            },
-            {
-              type: 'image_url',
-              image_url: {
-                url: `data:${mimeType};base64,${base64Data}`
-              }
-            }
-          ]
-        }
-      ],
-      temperature: 0,
-      max_tokens: 16
-    })
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    const err = new Error(`豆包识别 API 错误: ${response.status}${errorText ? ` ${errorText}` : ''}`);
-    err.shouldTryNextModel = shouldTryNextModel(errorText);
-    throw err;
-  }
-
-  const data = await response.json();
-
-  // 去除空格和非字母数字字符，保留验证码核心内容
-  const raw = getAssistantText(data);
-  const text = raw.replace(/\s+/g, '').replace(/[^a-zA-Z0-9]/g, '');
-
-  if (!text) throw new Error('未识别到文字，请手动填写');
 
   return text;
 }
 
-function shouldTryNextModel(errorText) {
+function getDeepseekApiKey() {
+  return new Promise((resolve, reject) => {
+    chrome.storage.local.get(['deepseekApiKey'], (data) => {
+      const apiKey = data.deepseekApiKey?.trim();
+      if (!apiKey) {
+        reject(new Error('请先在插件弹窗中填写 DeepSeek API Key'));
+        return;
+      }
+      resolve(apiKey);
+    });
+  });
+}
+
+async function requestRecognition(base64Data, mimeType, apiKey) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const normalizedMime = mimeType === 'image/jpg' ? 'image/jpeg' : mimeType;
+
+  let response;
   try {
-    const error = JSON.parse(errorText)?.error;
-    return ['ModelNotOpen', 'ModelNotFound', 'InvalidModel'].includes(error?.code) ||
-      /not activated|not support|unsupported|image|multimodal/i.test(error?.message || '');
+    response = await fetch(DEEPSEEK_API_URL, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: DEEPSEEK_MODEL,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: CAPTCHA_PROMPT },
+              {
+                type: 'image_url',
+                image_url: { url: `data:${normalizedMime};base64,${base64Data}` }
+              }
+            ]
+          }
+        ],
+        // 验证码 OCR 不需要思维链；开启会耗尽 max_tokens 并拖慢响应
+        thinking: { type: 'disabled' },
+        temperature: 0,
+        max_tokens: 128,
+        stream: false
+      }),
+      signal: controller.signal
+    });
   } catch (err) {
-    return /ModelNotOpen|ModelNotFound|InvalidModel|not activated|not support|unsupported|image|multimodal/i.test(errorText);
+    if (err.name === 'AbortError') throw new Error('识别超时，请重试');
+    throw new Error(`无法连接 DeepSeek API：${err.message}`);
+  } finally {
+    clearTimeout(timer);
   }
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(describeApiError(response.status, errorText));
+  }
+
+  const data = await response.json();
+  const raw = getAssistantText(data);
+  const text = raw.replace(/\s+/g, '').replace(/[^a-zA-Z0-9]/g, '');
+
+  if (!text) {
+    const snippet = raw.trim().slice(0, 80);
+    throw new Error(snippet ? `未识别到文字，模型返回：${snippet}` : '模型返回空内容，请稍后重试');
+  }
+
+  return text;
+}
+
+function describeApiError(status, errorText) {
+  const detail = errorText ? `：${errorText.slice(0, 200)}` : '';
+
+  if (status === 401) return 'DeepSeek API Key 无效，请检查后重新保存';
+  if (status === 402) return 'DeepSeek 账户余额不足';
+  if (status === 429) return '请求过于频繁，请稍后重试';
+  if (status === 400 && /image/i.test(errorText)) {
+    return `当前模型不支持图片输入，请确认可用 deepseek-flash${detail}`;
+  }
+  return `DeepSeek API 错误: ${status}${detail}`;
 }
 
 function getAssistantText(data) {

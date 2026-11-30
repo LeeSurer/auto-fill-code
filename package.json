@@ -1,7 +1,7 @@
 {
   "name": "captcha-extension",
   "version": "1.0.0",
-  "description": "Chrome插件：豆包视觉模型自动识别填充验证码",
+  "description": "Chrome插件：DeepSeek 视觉模型自动识别填充验证码",
   "private": true,
   "scripts": {
     "build": "webpack --mode production",
